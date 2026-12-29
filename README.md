@@ -18,7 +18,7 @@ You give it a **recipe** written in a YAML file. When something happens in your 
 - The event that wakes the robot up is called a **trigger** (for example: "on push to `main`").
 - One big chunk of work is called a **job** (for example: "run tests").
 - Each small command inside a job is called a **step** (for example: "install Java", then "run `mvn test`").
-- A **runner** is the computer that actually executes the steps. It can be a computer rented from GitHub (`ubuntu-latest`) or **your own EC2 server** (`self-hosted`). This project uses your own EC2 server.
+- A **runner** is the computer that actually executes the steps. It can be a computer rented from GitHub (`ubuntu-latest`) or **your own EC2 server** (`self-hosted`). Right now this project uses GitHub's `ubuntu-latest` so you can test the pipeline immediately; later you will switch it to your own EC2 server.
 - An **action** is a ready-made step someone else wrote, so you do not have to write all the commands yourself. For example, `actions/checkout@v4` downloads your repository code.
 
 ### Tiny example of a workflow file
@@ -57,7 +57,7 @@ Here is the whole story in one line:
 Your PC (PowerShell)
    │  git push
    ▼
-GitHub  ──triggers──►  Self-hosted runner (your Ubuntu EC2 instance)
+GitHub  ──triggers──►  Ubuntu runner (GitHub-hosted now; your EC2 later)
                           │
                           ├─ compile Java code
                           ├─ scan files for secrets (Trivy, Gitleaks)
@@ -96,7 +96,9 @@ jobs:
 
 Translation: *"This workflow is called CI/CD Pipeline(05). Run it every time code is pushed to the `main` branch."*
 
-Every job in this file has `runs-on: self-hosted`. That means **your EC2 runner** executes the commands, not GitHub's servers. Most jobs start with `actions/checkout@v4` — that is how a job gets a copy of your repository onto the runner (the final push job does not need the code).
+Every job in this file currently has `runs-on: ubuntu-latest`. That means **GitHub's free Ubuntu computer** runs the steps, so the workflow works before you build your own runner. Most jobs start with `actions/checkout@v4` — that is how a job gets a copy of your repository onto the runner (the final push job does not need the code).
+
+> **Switching to your own EC2 runner later:** once your remote self-hosted runner is registered in GitHub, replace `ubuntu-latest` with `self-hosted` on every `runs-on:` line in `cicd-3.yml` (10 lines, including the commented deploy job). That one change moves the whole pipeline to your EC2 machine.
 
 Now the 9 active jobs, in order. Each one waits for the previous one using `needs:`.
 
@@ -165,7 +167,7 @@ At the bottom of `cicd-3.yml` there is a **disabled** job (every line starts wit
 
 When uncommented, it would: install the AWS CLI, configure AWS credentials, install `kubectl`, write your `EKS_KUBECONFIG` secret to `~/.kube/config`, and run `kubectl apply -f ds.yml` to deploy MySQL + the bank app to your EKS cluster. See the EKS section below before turning it on.
 
-> **Heads-up on `cicd-3.yml`:** its first line is ```` ```yaml ```` and its last line is ```` ``` ```` (Markdown code fences left over from copy/paste). GitHub Actions cannot run a YAML file with those two lines — delete them to activate the workflow.
+> **Ready to run:** the leftover Markdown code fences were removed and `runs-on` was changed from `self-hosted` to `ubuntu-latest`, so GitHub Actions can pick up the jobs right away. The only external things still needed for a fully green run are a reachable SonarQube server (`SONAR_TOKEN` + `SONAR_HOST_URL`) and Docker Hub credentials (`DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`). Note that `ds.yml` and `application.properties` contain the demo password `Test@123` — if a secret scanner flags it, move the password to GitHub secrets for a real deployment.
 
 > The older files `cicd.yml` and `cicd-2.yml` are earlier practice versions of the same pipeline. `cicd-3.yml` is the one to study.
 
@@ -206,19 +208,13 @@ ansible-playbook site.yml
 
 Ansible SSHs into each server and installs the right tools: Java + Maven on the runner, Docker + SonarQube on the SonarQube server, and so on. Full instructions: [ansible/README.md](ansible/README.md).
 
-### D. Register the self-hosted runner in GitHub
-
-1. In GitHub: **Settings → Actions → Runners → New self-hosted runner → Linux**.
-2. Either run the commands GitHub shows on that page inside your `runner` EC2 instance, **or** let Ansible do it with the registration token (see [ansible/README.md](ansible/README.md)).
-3. Keep the runner service running. In **Settings → Actions → Runners**, it should show **Idle**.
-
-### E. SonarQube first login
+### D. SonarQube first login
 
 1. Open `http://<SONARQUBE_EC2_PUBLIC_IP>:9000`.
 2. Log in with `admin` / `admin` and change the password.
 3. Create an analysis token (**Administration → Security → Tokens**) and save it — you will put it in `SONAR_TOKEN`.
 
-### F. Add secrets and variables in GitHub
+### E. Add secrets and variables in GitHub
 
 Go to **Settings → Secrets and variables → Actions**. Add **Secrets** under *Secrets* and plain values under *Variables*:
 
@@ -234,7 +230,9 @@ Go to **Settings → Secrets and variables → Actions**. Add **Secrets** under 
 
 **Never** put tokens, access keys, or kubeconfig contents into `.yml` files or commit them to Git. Terraform state and `.tfvars` files are ignored by `.gitignore` for this reason.
 
-### G. Run the workflow
+> On GitHub's `ubuntu-latest`, Java/Maven are set up by `actions/setup-java@v4`, Docker is already installed, and SonarQube + Docker Hub are reached over the internet. Make sure your SonarQube EC2 security group allows port 9000 from the internet (or from GitHub's runners) and that your `SONAR_HOST_URL`, `SONAR_TOKEN`, `DOCKERHUB_USERNAME`, and `DOCKERHUB_TOKEN` are set. If you do not have SonarQube or Docker Hub yet, comment out the `sonarqube` and `docker_push` jobs (and adjust the `needs:` lines that point to them) until you do.
+
+### F. Run the workflow now (on GitHub's runner)
 
 Push any change to `main`:
 
@@ -245,6 +243,15 @@ git push origin main
 ```
 
 Then open the **Actions** tab in GitHub, click the latest run, and click each job to read its log. That is the best way to learn!
+
+### G. Later: implement the remote self-hosted runner
+
+Once the GitHub-hosted run is green and you are ready to use your own EC2 machine:
+
+1. In GitHub: **Settings → Actions → Runners → New self-hosted runner → Linux**.
+2. Either run the commands GitHub shows on that page inside your `runner` EC2 instance, **or** let Ansible register it using the token (see [ansible/README.md](ansible/README.md)).
+3. Keep the runner service running. In **Settings → Actions → Runners**, it should show **Idle**.
+4. In `.github/workflows/cicd-3.yml`, replace `runs-on: ubuntu-latest` with `runs-on: self-hosted` (10 places) and push the change. From then on, your EC2 instance runs the pipeline, with Java, Maven, Docker, AWS CLI, kubectl, Trivy, and Gitleaks already installed by Ansible.
 
 ---
 
@@ -286,8 +293,8 @@ The workflow's AWS region is `ap-south-1`, and the image in `ds.yml` is `ejob12/
 | `mvn: command not found` | Maven not installed on the runner | `ansible-playbook site.yml --limit runner --tags maven` |
 | `unzip: command not found` | `unzip` missing when installing AWS CLI | `ansible-playbook site.yml --limit runner --tags common` |
 | `permission denied while trying to connect to the Docker daemon` | Runner user not in the `docker` group in its current session | Reboot/reconnect the runner, or run `newgrp docker` in an SSH session |
-| Workflow never starts | Runner is offline, or the push was not to `main` | Check **Settings → Actions → Runners** and push to `main` |
-| SonarQube step fails to connect | Wrong `SONAR_HOST_URL`, or port 9000 blocked | Check the EC2 security group allows your runner's IP on port 9000 |
+| Workflow never starts | Push was not to `main`, or (in `self-hosted` mode) your runner is offline | Push to `main`; if using `self-hosted`, check **Settings → Actions → Runners** shows **Idle** |
+| SonarQube step fails to connect | Wrong `SONAR_HOST_URL`, or port 9000 blocked | With `ubuntu-latest`, open port 9000 to GitHub's runners; with `self-hosted`, allow your runner EC2's IP |
 | Quality Gate failed | SonarQube found code issues | Open SonarQube in the browser to see which issues failed the gate |
 | `docker push` fails with "denied" | Wrong Docker Hub username/token | Check `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` |
 | AWS bill is growing | EC2 / EKS resources still running | Run `terraform destroy` in `terraform/` and in `eks-cluster/` when done |
