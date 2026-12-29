@@ -7,10 +7,10 @@ By default it creates four Ubuntu 22.04 instances:
 
 | Name | Role (Ansible group) | Default size | What it is for |
 |---|---|---|---|
-| `runner` | `runner` | `t3.large` | GitHub Actions self-hosted runner (Java, Maven, Docker, AWS CLI, kubectl, Trivy) |
-| `sonarqube` | `sonarqube` | `t3.large` | SonarQube code-quality server (port 9000) |
-| `maven` | `maven` | `t3.small` | A machine with Java + Maven |
-| `docker` | `docker` | `t3.small` | A machine with Docker |
+| `runner` | `runner` | `m7i-flex.large` | GitHub Actions self-hosted runner (Java, Maven, Docker, AWS CLI, kubectl, Trivy) |
+| `sonarqube` | `sonarqube` | `m7i-flex.large` | SonarQube code-quality server (port 9000) |
+| `maven` | `maven` | `m7i-flex.large` | A machine with Java + Maven |
+| `docker` | `docker` | `m7i-flex.large` | A machine with Docker |
 
 You can add, remove, or resize instances in `terraform.tfvars`.
 
@@ -22,7 +22,7 @@ You can add, remove, or resize instances in `terraform.tfvars`.
    aws configure
    ```
 
-   Enter your **AWS Access Key ID**, **Secret Access Key**, default region (`ap-south-1`), and output format (`json`).
+   Enter your **AWS Access Key ID**, **Secret Access Key**, default region (`eu-north-1`), and output format (`json`).
 
 2. Create an EC2 key pair (so you can SSH into the instances). Keep the `.pem` file safe and never commit it:
 
@@ -79,13 +79,13 @@ Edit `terraform.tfvars`, for example:
 instances = {
   runner = {
     role          = "runner"
-    instance_type = "t3.large"
+    instance_type = "m7i-flex.large"
     volume_size   = 30
     ports         = []
   }
   sonarqube = {
     role          = "sonarqube"
-    instance_type = "t3.large"
+    instance_type = "m7i-flex.large"
     volume_size   = 30
     ports         = [9000]
   }

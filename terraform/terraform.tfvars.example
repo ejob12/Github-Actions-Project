@@ -1,7 +1,7 @@
 # Copy this file to terraform.tfvars and change the values.
 # terraform.tfvars is ignored by Git so your details stay private.
 
-aws_region = "ap-south-1"
+aws_region = "eu-north-1"
 
 # Create this key pair in AWS first (see terraform/README.md), then put its NAME here.
 key_pair_name = "my-ec2-key"

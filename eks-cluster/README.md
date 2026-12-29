@@ -47,7 +47,7 @@ Type `yes` to confirm. Creating EKS usually takes 10–15 minutes.
 ## Step 3: Connect kubectl to the new cluster
 
 ```powershell
-aws eks update-kubeconfig --region ap-south-1 --name bankapp-eks
+aws eks update-kubeconfig --region eu-north-1 --name bankapp-eks
 kubectl get nodes
 ```
 

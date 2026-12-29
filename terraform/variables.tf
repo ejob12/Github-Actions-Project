@@ -1,7 +1,7 @@
 variable "aws_region" {
   description = "AWS region where the EC2 instances are created."
   type        = string
-  default     = "ap-south-1"
+  default     = "eu-north-1"
 }
 
 variable "project_name" {
@@ -74,25 +74,25 @@ variable "instances" {
   default = {
     runner = {
       role          = "runner"
-      instance_type = "t3.large"
+      instance_type = "m7i-flex.large"
       volume_size   = 30
       ports         = []
     }
     sonarqube = {
       role          = "sonarqube"
-      instance_type = "t3.large"
+      instance_type = "m7i-flex.large"
       volume_size   = 30
       ports         = [9000]
     }
     maven = {
       role          = "maven"
-      instance_type = "t3.small"
+      instance_type = "m7i-flex.large"
       volume_size   = 20
       ports         = []
     }
     docker = {
       role          = "docker"
-      instance_type = "t3.small"
+      instance_type = "m7i-flex.large"
       volume_size   = 20
       ports         = [8080]
     }

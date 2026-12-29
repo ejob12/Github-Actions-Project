@@ -1,7 +1,7 @@
 variable "aws_region" {
-  description = "AWS region for the EKS cluster (matches the existing workflow's ap-south-1)."
+  description = "AWS region for the EKS cluster (matches the existing workflow's eu-north-1)."
   type        = string
-  default     = "ap-south-1"
+  default     = "eu-north-1"
 }
 
 variable "cluster_name" {
@@ -31,7 +31,7 @@ variable "allowed_cluster_cidrs" {
 variable "node_instance_types" {
   description = "EC2 instance types for the worker nodes."
   type        = list(string)
-  default     = ["t3.medium"]
+  default     = ["m7i-flex.large"]
 }
 
 variable "node_capacity_type" {

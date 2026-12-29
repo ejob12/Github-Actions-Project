@@ -183,7 +183,7 @@ Do these in order, using **PowerShell** on your Windows machine (you already hav
 aws configure
 ```
 
-Enter your AWS Access Key ID, Secret Access Key, region (`ap-south-1`), and output format (`json`).
+Enter your AWS Access Key ID, Secret Access Key, region (`eu-north-1`), and output format (`json`).
 
 ### B. Create the EC2 servers with Terraform
 
@@ -270,19 +270,19 @@ terraform apply
 Then connect `kubectl` and deploy the app:
 
 ```powershell
-aws eks update-kubeconfig --region ap-south-1 --name bankapp-eks
+aws eks update-kubeconfig --region eu-north-1 --name bankapp-eks
 kubectl get nodes
 kubectl apply -f ds.yml
 ```
 
 To let GitHub Actions deploy to that cluster:
 
-1. Run `aws eks update-kubeconfig --region ap-south-1 --name <EKS_CLUSTER_NAME>` on a trusted machine.
+1. Run `aws eks update-kubeconfig --region eu-north-1 --name <EKS_CLUSTER_NAME>` on a trusted machine.
 2. Copy the **complete raw YAML** of `~/.kube/config` (on Windows: `$env:USERPROFILE\.kube\config`) into the `EKS_KUBECONFIG` secret. Keep its indentation and line breaks; do **not** base64-encode it.
 3. Add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for an IAM identity that has EKS admin access (the `deployer_iam_arn` variable in `eks-cluster/terraform.tfvars` grants this automatically).
 4. Uncomment the `deploy_to_kubernetes` job at the bottom of `.github/workflows/cicd-3.yml`.
 
-The workflow's AWS region is `ap-south-1`, and the image in `ds.yml` is `ejob12/bankapp:latest` — it must match what the `docker_push` job pushes. Full instructions: [eks-cluster/README.md](eks-cluster/README.md).
+The workflow's AWS region is `eu-north-1`, and the image in `ds.yml` is `ejob12/bankapp:latest` — it must match what the `docker_push` job pushes. Full instructions: [eks-cluster/README.md](eks-cluster/README.md).
 
 ---
 
