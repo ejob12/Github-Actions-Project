@@ -1,0 +1,15 @@
+# Copy this file to terraform.tfvars and change the values.
+# terraform.tfvars is ignored by Git so your details stay private.
+
+aws_region = "ap-south-1"
+
+# Create this key pair in AWS first (see terraform/README.md), then put its NAME here.
+key_pair_name = "my-ec2-key"
+
+# Find your public IP with: (Invoke-WebRequest https://checkip.amazonaws.com).Content.Trim()
+# Replace 1.2.3.4 with your own IP. Do NOT leave 0.0.0.0/0 for SSH in real environments.
+allowed_ssh_cidrs  = ["1.2.3.4/32"]
+allowed_app_cidrs  = ["1.2.3.4/32"]
+
+# Full path to the matching .pem private key on your Windows PC (forward slashes).
+ansible_private_key_path = "C:/Users/hp/.ssh/my-ec2-key.pem"

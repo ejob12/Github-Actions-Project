@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars and edit. This file is ignored by Git.
+
+aws_region   = "ap-south-1"
+cluster_name = "bankapp-eks"
+
+# Your public IP + /32 is much safer than 0.0.0.0/0.
+# Find it with: (Invoke-WebRequest https://checkip.amazonaws.com).Content.Trim()
+allowed_cluster_cidrs = ["1.2.3.4/32"]
+
+node_instance_types = ["t3.medium"]
+node_desired_size   = 2
+node_min_size       = 1
+node_max_size       = 3
+
+# Optional: IAM identity used by GitHub Actions (aws sts get-caller-identity --query Arn --output text)
+deployer_iam_arn = ""

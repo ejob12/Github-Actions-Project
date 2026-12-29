@@ -1,0 +1,6 @@
+---
+# Pass these at runtime with -e. The token is a short-lived token from
+# GitHub > Settings > Actions > Runners > New self-hosted runner.
+github_repo_url: ""
+github_runner_token: ""
+github_runner_labels: "self-hosted,Linux,X64"

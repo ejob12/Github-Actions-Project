@@ -1,0 +1,72 @@
+---
+# This role only runs when a token and repository URL are supplied.
+- name: Check whether the runner is already configured
+  ansible.builtin.stat:
+    path: "/home/{{ ansible_user }}/actions-runner/.runner"
+  register: runner_config
+
+- name: Get the latest GitHub Actions runner release
+  ansible.builtin.uri:
+    url: https://api.github.com/repos/actions/runner/releases/latest
+    return_content: true
+  register: runner_release
+  changed_when: false
+  when: github_runner_token | length > 0 and not runner_config.stat.exists
+
+- name: Set the runner version
+  ansible.builtin.set_fact:
+    runner_version: "{{ runner_release.json.tag_name | trim('v') }}"
+  when: runner_release is defined
+
+- name: Create the runner directory
+  ansible.builtin.file:
+    path: "/home/{{ ansible_user }}/actions-runner"
+    state: directory
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: "0755"
+  become: true
+  when: github_runner_token | length > 0
+
+- name: Download and extract the runner
+  ansible.builtin.unarchive:
+    src: "https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-x64-{{ runner_version }}.tar.gz"
+    dest: "/home/{{ ansible_user }}/actions-runner"
+    remote_src: true
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+  when: runner_version is defined
+
+- name: Register the runner with GitHub
+  ansible.builtin.command:
+    cmd: "./config.sh --unattended --url {{ github_repo_url }} --token {{ github_runner_token }} --name {{ inventory_hostname }} --labels {{ github_runner_labels }} --replace"
+    chdir: "/home/{{ ansible_user }}/actions-runner"
+  no_log: true
+  when: github_runner_token | length > 0
+
+- name: Find existing runner systemd services
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    patterns: "actions.runner.*.service"
+  become: true
+  register: runner_services
+
+- name: Install the runner as a systemd service
+  ansible.builtin.command:
+    cmd: "./svc.sh install {{ ansible_user }}"
+    chdir: "/home/{{ ansible_user }}/actions-runner"
+  become: true
+  when: github_runner_token | length > 0 and runner_services.matched == 0
+
+- name: Start the runner service
+  ansible.builtin.command:
+    cmd: ./svc.sh start
+    chdir: "/home/{{ ansible_user }}/actions-runner"
+  become: true
+  changed_when: false
+  when: github_runner_token | length > 0
+
+- name: Print runner status
+  ansible.builtin.debug:
+    msg: "Runner service started. Check GitHub > Settings > Actions > Runners."
+  when: github_runner_token | length > 0

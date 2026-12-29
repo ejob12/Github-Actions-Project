@@ -1,0 +1,15 @@
+---
+- name: Install OpenJDK 17
+  ansible.builtin.apt:
+    name: openjdk-17-jdk
+    state: present
+  become: true
+
+- name: Show Java version
+  ansible.builtin.command: java -version
+  changed_when: false
+  register: java_version
+
+- name: Print Java version
+  ansible.builtin.debug:
+    msg: "{{ java_version.stderr | trim }}"

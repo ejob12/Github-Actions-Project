@@ -1,0 +1,22 @@
+---
+- name: Update apt package list
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Install basic Linux tools
+  ansible.builtin.apt:
+    name:
+      - curl
+      - wget
+      - unzip
+      - tar
+      - git
+      - ca-certificates
+      - gnupg
+      - apt-transport-https
+      - python3-pip
+      - jq
+    state: present
+  become: true

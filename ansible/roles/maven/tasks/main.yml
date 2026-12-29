@@ -1,0 +1,15 @@
+---
+- name: Install Apache Maven
+  ansible.builtin.apt:
+    name: maven
+    state: present
+  become: true
+
+- name: Show Maven version
+  ansible.builtin.command: mvn -version
+  changed_when: false
+  register: maven_version
+
+- name: Print Maven version
+  ansible.builtin.debug:
+    msg: "{{ maven_version.stdout_lines[0] }}"

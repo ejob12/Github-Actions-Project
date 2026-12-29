@@ -1,0 +1,45 @@
+---
+# Main playbook: "Install the right software on the right servers."
+# Run everything:  ansible-playbook site.yml
+# Run one part:    ansible-playbook site.yml --tags sonarqube
+# Run on one host: ansible-playbook site.yml --limit sonarqube
+
+- name: 1. Install basic tools on every server
+  hosts: all
+  tags: [common]
+  roles:
+    - role: common
+
+- name: 2. Install Java 17 and Maven
+  hosts: runner:maven
+  tags: [java, maven]
+  roles:
+    - role: java
+    - role: maven
+
+- name: 3. Install Docker and Docker Compose
+  hosts: runner:docker:sonarqube
+  tags: [docker]
+  roles:
+    - role: docker
+
+- name: 4. Install AWS CLI, kubectl and security scanners on the runner
+  hosts: runner
+  tags: [runner_tools]
+  roles:
+    - role: awscli
+    - role: kubectl
+    - role: trivy
+
+- name: 5. Install and start SonarQube
+  hosts: sonarqube
+  tags: [sonarqube]
+  roles:
+    - role: sonarqube
+
+- name: 6. Register the GitHub Actions self-hosted runner (optional)
+  # Only runs when you pass -e github_runner_token=... and -e github_repo_url=...
+  hosts: runner
+  tags: [github_runner]
+  roles:
+    - role: github_runner

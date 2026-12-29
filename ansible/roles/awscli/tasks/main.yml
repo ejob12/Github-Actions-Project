@@ -1,0 +1,34 @@
+---
+- name: Check whether AWS CLI is already installed
+  ansible.builtin.command: aws --version
+  changed_when: false
+  failed_when: false
+  register: aws_cli_check
+
+- name: Download AWS CLI v2 installer
+  ansible.builtin.get_url:
+    url: https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+    dest: /tmp/awscliv2.zip
+    mode: "0644"
+  when: aws_cli_check.rc != 0
+
+- name: Extract AWS CLI v2 installer
+  ansible.builtin.unarchive:
+    src: /tmp/awscliv2.zip
+    dest: /tmp/awscli-installer
+    remote_src: true
+  when: aws_cli_check.rc != 0
+
+- name: Install AWS CLI v2
+  ansible.builtin.command: /tmp/awscli-installer/aws/install --update
+  become: true
+  when: aws_cli_check.rc != 0
+
+- name: Show AWS CLI version
+  ansible.builtin.command: aws --version
+  changed_when: false
+  register: aws_version
+
+- name: Print AWS CLI version
+  ansible.builtin.debug:
+    msg: "{{ aws_version.stdout }}"

@@ -1,0 +1,79 @@
+---
+- name: Configure Linux kernel settings needed by Elasticsearch
+  ansible.builtin.copy:
+    content: |
+      vm.max_map_count=524288
+      fs.file-max=131072
+    dest: /etc/sysctl.d/99-sonarqube.conf
+    mode: "0644"
+  become: true
+  register: sonarqube_sysctl
+
+- name: Apply sysctl settings now
+  ansible.builtin.command: sysctl --system
+  become: true
+  changed_when: false
+  when: sonarqube_sysctl.changed
+
+- name: Create the SonarQube directory
+  ansible.builtin.file:
+    path: /opt/sonarqube-docker
+    state: directory
+    mode: "0755"
+  become: true
+
+- name: Check whether .env already exists
+  ansible.builtin.stat:
+    path: /opt/sonarqube-docker/.env
+  register: sonarqube_env
+
+- name: Generate a random PostgreSQL password
+  ansible.builtin.command: openssl rand -hex 24
+  changed_when: false
+  register: generated_db_password
+  when: not sonarqube_env.stat.exists
+
+- name: Create .env with the database password
+  ansible.builtin.copy:
+    content: "POSTGRES_PASSWORD={{ generated_db_password.stdout }}\n"
+    dest: /opt/sonarqube-docker/.env
+    mode: "0600"
+  become: true
+  no_log: true
+  when: not sonarqube_env.stat.exists
+
+- name: Copy the Docker Compose file
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: /opt/sonarqube-docker/compose.yml
+    mode: "0644"
+  become: true
+
+- name: Pull PostgreSQL and SonarQube images
+  ansible.builtin.command: docker compose pull
+  args:
+    chdir: /opt/sonarqube-docker
+  become: true
+  register: compose_pull
+  changed_when: "'Pulled' in compose_pull.stdout or 'Downloaded' in compose_pull.stdout"
+
+- name: Start PostgreSQL and SonarQube
+  ansible.builtin.command: docker compose up -d
+  args:
+    chdir: /opt/sonarqube-docker
+  become: true
+  register: compose_up
+  changed_when: "'Created' in compose_up.stdout or 'Started' in compose_up.stdout or 'Recreated' in compose_up.stdout"
+
+- name: Wait for SonarQube to listen on port 9000
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 9000
+    delay: 5
+    timeout: 600
+
+- name: Show where to open SonarQube
+  ansible.builtin.debug:
+    msg:
+      - "SonarQube URL: http://<sonarqube EC2 public IP>:9000"
+      - "Default login: admin / admin (change the password on first login)"

@@ -1,0 +1,46 @@
+---
+- name: Add the Trivy GPG key
+  ansible.builtin.get_url:
+    url: https://aquasecurity.github.io/trivy-repo/deb/public.key
+    dest: /etc/apt/trusted.gpg.d/trivy.asc
+    mode: "0644"
+  become: true
+
+- name: Add the Trivy apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb https://aquasecurity.github.io/trivy-repo/deb {{ ansible_distribution_release }} main"
+    state: present
+  become: true
+
+- name: Install Trivy
+  ansible.builtin.apt:
+    name: trivy
+    state: present
+    update_cache: true
+  become: true
+
+- name: Find the latest Gitleaks release
+  ansible.builtin.uri:
+    url: https://api.github.com/repos/gitleaks/gitleaks/releases/latest
+    return_content: true
+  register: gitleaks_release
+  changed_when: false
+
+- name: Set Gitleaks version
+  ansible.builtin.set_fact:
+    gitleaks_version: "{{ gitleaks_release.json.tag_name | trim('v') }}"
+
+- name: Download Gitleaks
+  ansible.builtin.get_url:
+    url: "https://github.com/gitleaks/gitleaks/releases/download/v{{ gitleaks_version }}/gitleaks_{{ gitleaks_version }}_linux_x64.tar.gz"
+    dest: /tmp/gitleaks.tar.gz
+    mode: "0644"
+
+- name: Install Gitleaks into /usr/local/bin
+  ansible.builtin.unarchive:
+    src: /tmp/gitleaks.tar.gz
+    dest: /usr/local/bin
+    remote_src: true
+    include: [gitleaks]
+    mode: "0755"
+  become: true
