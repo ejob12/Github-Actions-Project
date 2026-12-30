@@ -18,7 +18,7 @@ You give it a **recipe** written in a YAML file. When something happens in your 
 - The event that wakes the robot up is called a **trigger** (for example: "on push to `main`").
 - One big chunk of work is called a **job** (for example: "run tests").
 - Each small command inside a job is called a **step** (for example: "install Java", then "run `mvn test`").
-- A **runner** is the computer that actually executes the steps. It can be a computer rented from GitHub (`ubuntu-latest`) or **your own EC2 server** (`self-hosted`). Right now this project uses GitHub's `ubuntu-latest` so you can test the pipeline immediately; later you will switch it to your own EC2 server.
+- A **runner** is the computer that actually executes the steps. It can be a computer rented from GitHub (`ubuntu-latest`) or **your own EC2 server** (`self-hosted`). This project uses **your own EC2 server** (`self-hosted`), created by Terraform and set up by Ansible.
 - An **action** is a ready-made step someone else wrote, so you do not have to write all the commands yourself. For example, `actions/checkout@v4` downloads your repository code.
 
 ### Tiny example of a workflow file
@@ -57,7 +57,7 @@ Here is the whole story in one line:
 Your PC (PowerShell)
    │  git push
    ▼
-GitHub  ──triggers──►  Ubuntu runner (GitHub-hosted now; your EC2 later)
+GitHub  ──triggers──►  Self-hosted runner (your Ubuntu EC2 instance)
                           │
                           ├─ compile Java code
                           ├─ scan files for secrets (Trivy, Gitleaks)
@@ -73,8 +73,8 @@ GitHub  ──triggers──►  Ubuntu runner (GitHub-hosted now; your EC2 late
 
 To create those EC2 servers and install their software, this repo also includes:
 
-- `terraform/` — creates the EC2 instances.
-- `ansible/` — installs Java, Maven, Docker, SonarQube, AWS CLI, kubectl, Trivy, Gitleaks, and the GitHub runner agent on them.
+- `terraform/` — creates **two** EC2 instances (`m7i-flex.large`, `eu-north-1`): the runner and the SonarQube server, and prints their public IPs and SSH login commands.
+- `ansible/` — installs Java, Maven, Docker, AWS CLI, kubectl, Trivy, Gitleaks, and the GitHub runner agent on the runner; Docker and SonarQube on the second instance.
 - `eks-cluster/` — creates an AWS EKS Kubernetes cluster.
 
 ---
@@ -96,9 +96,9 @@ jobs:
 
 Translation: *"This workflow is called CI/CD Pipeline(05). Run it every time code is pushed to the `main` branch."*
 
-Every job in this file currently has `runs-on: ubuntu-latest`. That means **GitHub's free Ubuntu computer** runs the steps, so the workflow works before you build your own runner. Most jobs start with `actions/checkout@v4` — that is how a job gets a copy of your repository onto the runner (the final push job does not need the code).
+Every job in this file has `runs-on: self-hosted`. That means **your EC2 runner** executes the commands, not GitHub's servers. Most jobs start with `actions/checkout@v4` — that is how a job gets a copy of your repository onto the runner (the final push job does not need the code).
 
-> **Switching to your own EC2 runner later:** once your remote self-hosted runner is registered in GitHub, replace `ubuntu-latest` with `self-hosted` on every `runs-on:` line in `cicd-3.yml` (10 lines, including the commented deploy job). That one change moves the whole pipeline to your EC2 machine.
+> **Before a run starts:** your self-hosted runner must be installed, online, and showing **Idle** in **Settings → Actions → Runners**. If it is offline, jobs wait forever. Setup steps are in section 4 below.
 
 Now the 9 active jobs, in order. Each one waits for the previous one using `needs:`.
 
@@ -167,9 +167,9 @@ At the bottom of `cicd-3.yml` there is a **disabled** job (every line starts wit
 
 When uncommented, it would: install the AWS CLI, configure AWS credentials, install `kubectl`, write your `EKS_KUBECONFIG` secret to `~/.kube/config`, and run `kubectl apply -f ds.yml` to deploy MySQL + the bank app to your EKS cluster. See the EKS section below before turning it on.
 
-> **Ready to run:** the leftover Markdown code fences were removed and `runs-on` was changed from `self-hosted` to `ubuntu-latest`, so GitHub Actions can pick up the jobs right away. The only external things still needed for a fully green run are a reachable SonarQube server (`SONAR_TOKEN` + `SONAR_HOST_URL`) and Docker Hub credentials (`DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`). Note that `ds.yml` and `application.properties` contain the demo password `Test@123` — if a secret scanner flags it, move the password to GitHub secrets for a real deployment.
+> **Ready for your self-hosted runner:** the workflow uses `runs-on: self-hosted`, and Ansible installs every tool these jobs need on your runner. The only external things still needed for a fully green run are a reachable SonarQube server (`SONAR_TOKEN` + `SONAR_HOST_URL`) and Docker Hub credentials (`DOCKERHUB_USERNAME` + `DOCKERHUB_TOKEN`). Note that `ds.yml` and `application.properties` contain the demo password `Test@123` — if a secret scanner flags it, move the password to GitHub secrets for a real deployment.
 
-> The older files `cicd.yml` and `cicd-2.yml` are earlier practice versions of the same pipeline. `cicd-3.yml` is the one to study.
+> The older files `cicd.yml` and `cicd-2.yml` are fully commented out (disabled). `cicd-3.yml` is the active workflow to study.
 
 ---
 
@@ -196,7 +196,19 @@ terraform plan
 terraform apply
 ```
 
-This creates the `runner`, `sonarqube`, `maven`, and `docker` EC2 instances and writes their IP addresses into `ansible/inventory.ini`. Full instructions: [terraform/README.md](terraform/README.md).
+This creates **two** `m7i-flex.large` instances in `eu-north-1` (`runner` and `sonarqube`), prints their **SSH login commands** at the end of `apply`, and writes their IP addresses into `ansible/inventory.ini`.
+
+Commands to show the public IPs and SSH login at any time (from the `terraform` folder):
+
+```powershell
+terraform output                      # All outputs: public IPs + SSH login commands
+terraform output instance_public_ips  # Public IPs of both instances
+terraform output runner_public_ip     # Public IP of the self-hosted runner
+terraform output sonarqube_public_ip  # Public IP of the SonarQube server
+terraform output ssh_login_commands   # Ready-to-copy SSH commands for both servers
+```
+
+Full instructions: [terraform/README.md](terraform/README.md).
 
 ### C. Install the software with Ansible
 
@@ -206,15 +218,25 @@ ansible all -m ping
 ansible-playbook site.yml
 ```
 
-Ansible SSHs into each server and installs the right tools: Java + Maven on the runner, Docker + SonarQube on the SonarQube server, and so on. Full instructions: [ansible/README.md](ansible/README.md).
+Ansible SSHs into both servers and installs:
+- **On `runner`:** Java 17, Maven, Docker + Compose, AWS CLI v2, kubectl, Trivy, Gitleaks, basic tools (`unzip`, `git`, `curl`, `jq`), and (with a token) the GitHub Actions runner agent.
+- **On `sonarqube`:** Docker + Compose, then SonarQube with PostgreSQL on port 9000.
 
-### D. SonarQube first login
+Full instructions: [ansible/README.md](ansible/README.md).
+
+### D. Register the self-hosted runner in GitHub
+
+1. In GitHub: **Settings → Actions → Runners → New self-hosted runner → Linux**.
+2. Either run the commands GitHub shows on that page inside your `runner` EC2 instance (SSH in using `terraform output ssh_login_commands`), **or** let Ansible register it using the registration token (see [ansible/README.md](ansible/README.md)).
+3. Keep the runner service running. In **Settings → Actions → Runners**, it should show **Idle**.
+
+### E. SonarQube first login
 
 1. Open `http://<SONARQUBE_EC2_PUBLIC_IP>:9000`.
 2. Log in with `admin` / `admin` and change the password.
 3. Create an analysis token (**Administration → Security → Tokens**) and save it — you will put it in `SONAR_TOKEN`.
 
-### E. Add secrets and variables in GitHub
+### F. Add secrets and variables in GitHub
 
 Go to **Settings → Secrets and variables → Actions**. Add **Secrets** under *Secrets* and plain values under *Variables*:
 
@@ -230,9 +252,9 @@ Go to **Settings → Secrets and variables → Actions**. Add **Secrets** under 
 
 **Never** put tokens, access keys, or kubeconfig contents into `.yml` files or commit them to Git. Terraform state and `.tfvars` files are ignored by `.gitignore` for this reason.
 
-> On GitHub's `ubuntu-latest`, Java/Maven are set up by `actions/setup-java@v4`, Docker is already installed, and SonarQube + Docker Hub are reached over the internet. Make sure your SonarQube EC2 security group allows port 9000 from the internet (or from GitHub's runners) and that your `SONAR_HOST_URL`, `SONAR_TOKEN`, `DOCKERHUB_USERNAME`, and `DOCKERHUB_TOKEN` are set. If you do not have SonarQube or Docker Hub yet, comment out the `sonarqube` and `docker_push` jobs (and adjust the `needs:` lines that point to them) until you do.
+> On your self-hosted runner, Ansible has already installed Java, Maven, Docker, AWS CLI, kubectl, Trivy, and Gitleaks. Make sure your SonarQube EC2 security group allows port 9000 from the runner's IP, and that your `SONAR_HOST_URL`, `SONAR_TOKEN`, `DOCKERHUB_USERNAME`, and `DOCKERHUB_TOKEN` are set.
 
-### F. Run the workflow now (on GitHub's runner)
+### G. Run the workflow
 
 Push any change to `main`:
 
@@ -243,15 +265,6 @@ git push origin main
 ```
 
 Then open the **Actions** tab in GitHub, click the latest run, and click each job to read its log. That is the best way to learn!
-
-### G. Later: implement the remote self-hosted runner
-
-Once the GitHub-hosted run is green and you are ready to use your own EC2 machine:
-
-1. In GitHub: **Settings → Actions → Runners → New self-hosted runner → Linux**.
-2. Either run the commands GitHub shows on that page inside your `runner` EC2 instance, **or** let Ansible register it using the token (see [ansible/README.md](ansible/README.md)).
-3. Keep the runner service running. In **Settings → Actions → Runners**, it should show **Idle**.
-4. In `.github/workflows/cicd-3.yml`, replace `runs-on: ubuntu-latest` with `runs-on: self-hosted` (10 places) and push the change. From then on, your EC2 instance runs the pipeline, with Java, Maven, Docker, AWS CLI, kubectl, Trivy, and Gitleaks already installed by Ansible.
 
 ---
 
@@ -294,7 +307,7 @@ The workflow's AWS region is `eu-north-1`, and the image in `ds.yml` is `ejob12/
 | `unzip: command not found` | `unzip` missing when installing AWS CLI | `ansible-playbook site.yml --limit runner --tags common` |
 | `permission denied while trying to connect to the Docker daemon` | Runner user not in the `docker` group in its current session | Reboot/reconnect the runner, or run `newgrp docker` in an SSH session |
 | Workflow never starts | Push was not to `main`, or (in `self-hosted` mode) your runner is offline | Push to `main`; if using `self-hosted`, check **Settings → Actions → Runners** shows **Idle** |
-| SonarQube step fails to connect | Wrong `SONAR_HOST_URL`, or port 9000 blocked | With `ubuntu-latest`, open port 9000 to GitHub's runners; with `self-hosted`, allow your runner EC2's IP |
+| SonarQube step fails to connect | Wrong `SONAR_HOST_URL`, or port 9000 blocked | Open port 9000 on the SonarQube EC2 security group to the runner's IP |
 | Quality Gate failed | SonarQube found code issues | Open SonarQube in the browser to see which issues failed the gate |
 | `docker push` fails with "denied" | Wrong Docker Hub username/token | Check `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` |
 | AWS bill is growing | EC2 / EKS resources still running | Run `terraform destroy` in `terraform/` and in `eks-cluster/` when done |
@@ -306,12 +319,12 @@ The workflow's AWS region is `eu-north-1`, and the image in `ds.yml` is `ejob12/
 | Path | What it is |
 |---|---|
 | `.github/workflows/cicd-3.yml` | **Main workflow to study** (9 active jobs + 1 commented EKS job) |
-| `.github/workflows/cicd.yml`, `cicd-2.yml` | Older practice versions |
+| `.github/workflows/cicd.yml`, `cicd-2.yml` | Older practice versions (fully commented out / disabled) |
 | `pom.xml`, `src/` | Java 17 Spring Boot bank app and its tests |
 | `Dockerfile` | Builds the Docker image from the `.jar` |
 | `ds.yml` | Kubernetes files for MySQL + the bank app |
 | `maven-install.sh`, `sonarqube-install.sh` | Older manual installer scripts (Ansible roles now do this automatically) |
 | `Setup-RBAC.md` | Notes on Kubernetes service accounts and roles |
-| `terraform/` | Creates EC2 instances + writes `ansible/inventory.ini` |
+| `terraform/` | Creates the 2 EC2 instances (`m7i-flex.large`, `eu-north-1`), writes `ansible/inventory.ini`, outputs public IPs and SSH login |
 | `ansible/` | Installs software on those instances |
 | `eks-cluster/` | Creates an AWS EKS cluster |

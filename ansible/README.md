@@ -1,22 +1,24 @@
-# Ansible: install software on the EC2 instances
+# Ansible: install software on the two EC2 instances
 
-Terraform [creates the servers](../terraform/README.md). Ansible installs the software on them over SSH.
+Terraform [creates the two servers](../terraform/README.md). Ansible installs the software on them over SSH.
 
 ## What each role installs
 
 | Role | Installs | Applied to |
 |---|---|---|
-| `common` | `curl`, `wget`, `unzip`, `git`, `jq`, Python packages | all hosts |
-| `java` | OpenJDK 17 | `runner`, `maven` |
-| `maven` | Apache Maven | `runner`, `maven` |
-| `docker` | Docker Engine + Docker Compose plugin | `runner`, `docker`, `sonarqube` |
+| `common` | `curl`, `wget`, `unzip`, `tar`, `git`, `jq`, Python packages | both hosts |
+| `java` | OpenJDK 17 | `runner` |
+| `maven` | Apache Maven | `runner` |
+| `docker` | Docker Engine + Docker Compose plugin | `runner`, `sonarqube` |
 | `awscli` | AWS CLI v2 | `runner` |
 | `kubectl` | `kubectl` (latest stable) | `runner` |
 | `trivy` | Trivy + Gitleaks (security scanners) | `runner` |
-| `sonarqube` | SonarQube + PostgreSQL via Docker Compose, port 9000 | `sonarqube` |
 | `github_runner` | GitHub Actions self-hosted runner service | `runner` (only when you pass a token) |
+| `sonarqube` | SonarQube + PostgreSQL via Docker Compose, port 9000 | `sonarqube` |
 
-The mapping is in `site.yml`. To install Maven on another server, add that server to the `[maven]` group in `inventory.ini` — no extra code needed.
+Together these cover everything `.github/workflows/cicd-3.yml` needs on the runner: Java, Maven, Docker, AWS CLI, kubectl, Trivy, Gitleaks, `unzip`, `git`, and the runner agent.
+
+The mapping is in `site.yml`.
 
 ## Step 1: Get an inventory
 
@@ -42,13 +44,13 @@ ansible all -m ping
 ansible-playbook site.yml
 ```
 
-That single command installs all the software from the table above.
+That single command installs Java, Maven, Docker, AWS CLI, kubectl, Trivy, Gitleaks, SonarQube, and the basic tools.
 
 ### Run only one part
 
 ```powershell
 ansible-playbook site.yml --tags sonarqube
-ansible-playbook site.yml --limit maven --tags maven
+ansible-playbook site.yml --limit runner --tags maven
 ```
 
 ### Register the GitHub Actions runner automatically
@@ -71,6 +73,10 @@ ansible-playbook site.yml --limit maven --tags maven
 ```powershell
 ansible runner -a "mvn -version"
 ansible runner -a "docker --version"
+ansible runner -a "aws --version"
+ansible runner -a "kubectl version --client"
+ansible runner -a "trivy --version"
+ansible runner -a "gitleaks version"
 ansible sonarqube -a "docker compose -f /opt/sonarqube-docker/compose.yml ps" --become
 ```
 

@@ -84,17 +84,5 @@ variable "instances" {
       volume_size   = 30
       ports         = [9000]
     }
-    maven = {
-      role          = "maven"
-      instance_type = "m7i-flex.large"
-      volume_size   = 20
-      ports         = []
-    }
-    docker = {
-      role          = "docker"
-      instance_type = "m7i-flex.large"
-      volume_size   = 20
-      ports         = [8080]
-    }
   }
 }

@@ -1,5 +1,5 @@
-# Runs on GitHub's free Ubuntu runner while learning.
-# When your remote self-hosted runner is ready, replace "ubuntu-latest" with "self-hosted".
+# Runs on your self-hosted EC2 runner (created by terraform/, configured by ansible/).
+# Keep the runner service online and registered in GitHub > Settings > Actions > Runners.
 name: CI/CD Pipeline(05)
 
 on:
@@ -14,7 +14,7 @@ jobs:
 ###############################################################################
   compile:
     name: Compile Application
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
 
     steps:
       - name: Checkout Source Code
@@ -35,7 +35,7 @@ jobs:
 ###############################################################################
   trivy_fs_scan:
     name: Trivy Filesystem Scan
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: compile
 
     steps:
@@ -62,7 +62,7 @@ jobs:
 ###############################################################################
   gitleaks_scan:
     name: Gitleaks Secret Scan
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: trivy_fs_scan
 
     steps:
@@ -79,7 +79,7 @@ jobs:
 ###############################################################################
   test:
     name: Maven Unit Tests
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: gitleaks_scan
 
     steps:
@@ -101,7 +101,7 @@ jobs:
 ###############################################################################
   package:
     name: Package Application
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: test
 
     steps:
@@ -129,7 +129,7 @@ jobs:
 ###############################################################################
   sonarqube:
     name: SonarQube Analysis
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: package
 
     steps:
@@ -164,7 +164,7 @@ jobs:
 ###############################################################################
   docker_build:
     name: Build Docker Image
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: sonarqube
 
     steps:
@@ -186,7 +186,7 @@ jobs:
 ###############################################################################
   trivy_image_scan:
     name: Trivy Docker Image Scan
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: docker_build
 
     steps:
@@ -211,7 +211,7 @@ jobs:
 ###############################################################################
   docker_push:
     name: Push Image to Docker Hub
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     needs: trivy_image_scan
 
     steps:
@@ -231,7 +231,7 @@ jobs:
 
 #  deploy_to_kubernetes:
 #    name: Deploy to Amazon EKS
-#    runs-on: ubuntu-latest
+#    runs-on: self-hosted
 #    needs: docker_push
 #
 #    steps:

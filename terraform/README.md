@@ -1,18 +1,12 @@
-# Terraform: create the EC2 instances
+# Terraform: create the two EC2 instances
 
-This folder creates the virtual machines (EC2 instances) that GitHub Actions will use.
+This folder creates **two** Ubuntu 22.04 EC2 instances (`m7i-flex.large`, `eu-north-1`) that GitHub Actions will use.
 It does **not** install software — [Ansible](../ansible/README.md) does that.
 
-By default it creates four Ubuntu 22.04 instances:
-
-| Name | Role (Ansible group) | Default size | What it is for |
+| Name | Role (Ansible group) | Size | What it is for |
 |---|---|---|---|
-| `runner` | `runner` | `m7i-flex.large` | GitHub Actions self-hosted runner (Java, Maven, Docker, AWS CLI, kubectl, Trivy) |
-| `sonarqube` | `sonarqube` | `m7i-flex.large` | SonarQube code-quality server (port 9000) |
-| `maven` | `maven` | `m7i-flex.large` | A machine with Java + Maven |
-| `docker` | `docker` | `m7i-flex.large` | A machine with Docker |
-
-You can add, remove, or resize instances in `terraform.tfvars`.
+| `runner` | `runner` | `m7i-flex.large` | GitHub Actions self-hosted runner (Java, Maven, Docker, AWS CLI, kubectl, Trivy, Gitleaks, runner agent) |
+| `sonarqube` | `sonarqube` | `m7i-flex.large` | SonarQube code-quality server (port 9000, runs via Docker Compose) |
 
 ## One-time setup (Windows PowerShell)
 
@@ -28,7 +22,7 @@ You can add, remove, or resize instances in `terraform.tfvars`.
 
    ```powershell
    New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
-   aws ec2 create-key-pair --key-name my-ec2-key --query 'KeyMaterial' --output text | Set-Content -NoNewline "$env:USERPROFILE\.ssh\my-ec2-key.pem"
+   aws ec2 create-key-pair --region eu-north-1 --key-name my-ec2-key --query 'KeyMaterial' --output text | Set-Content -NoNewline "$env:USERPROFILE\.ssh\my-ec2-key.pem"
    ```
 
    If you already have a key pair in AWS, just use its name in step 4.
@@ -48,7 +42,7 @@ You can add, remove, or resize instances in `terraform.tfvars`.
 
    Set `key_pair_name`, `allowed_ssh_cidrs` (your IP + `/32`), and `ansible_private_key_path`.
 
-5. Create the instances:
+5. Create the two instances:
 
    ```powershell
    terraform init
@@ -56,24 +50,41 @@ You can add, remove, or resize instances in `terraform.tfvars`.
    terraform apply
    ```
 
-   Type `yes` when asked to confirm.
+   Type `yes` when asked to confirm. When `apply` finishes, Terraform prints the **SSH login commands** for both servers (`ssh_login_commands`) along with the public IPs.
 
 6. Terraform automatically writes `../ansible/inventory.ini` with the new public IPs and SSH settings. That file is ignored by Git.
 
-## Useful commands
+## Commands to print the public IPs and SSH login
+
+Run these from this `terraform` folder at any time:
+
+```powershell
+terraform output                         # Show all outputs (IPs + SSH login commands)
+terraform output instance_public_ips     # Public IPs of both instances as a map
+terraform output runner_public_ip        # Public IP of the self-hosted runner
+terraform output sonarqube_public_ip     # Public IP of the SonarQube server
+terraform output ssh_login_commands      # Copy-paste SSH commands for both servers
+terraform output sonarqube_url           # http://<public-ip>:9000
+```
+
+Example SSH login with the printed command:
+
+```powershell
+ssh -i C:/Users/hp/.ssh/my-ec2-key.pem ubuntu@<RUNNER_PUBLIC_IP>
+```
+
+## Clean up
 
 ```powershell
 terraform show                     # See what was created
-terraform output                   # Print public IPs and SSH example
-terraform apply -var='instances={}' # (example of overriding a variable)
-terraform destroy                  # DELETE all instances when you are done
+terraform destroy                  # DELETE both instances when you are done
 ```
 
 > **Cost reminder:** EC2 instances are billed while they run. Run `terraform destroy` when you finish studying.
 
-## How to change the instance list
+## How the two instances are defined
 
-Edit `terraform.tfvars`, for example:
+`main.tf` uses `for_each = var.instances`, so the instance list comes from `variables.tf` (or your `terraform.tfvars`):
 
 ```hcl
 instances = {
@@ -92,6 +103,6 @@ instances = {
 }
 ```
 
-`role` must match a group in `ansible/site.yml` (`runner`, `maven`, `docker`, `sonarqube`) so Ansible knows which software to install. `ports` are extra TCP ports to open in the security group; SSH port 22 is always opened to `allowed_ssh_cidrs`.
+`role` matches the Ansible group in `ansible/site.yml`. `ports` are extra TCP ports opened in the security group; SSH port 22 is always opened to `allowed_ssh_cidrs`.
 
 Next step: [run the Ansible playbooks](../ansible/README.md).
