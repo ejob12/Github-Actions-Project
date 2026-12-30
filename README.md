@@ -173,32 +173,52 @@ When uncommented, it would: install the AWS CLI, configure AWS credentials, inst
 
 ---
 
-## 4. Before the workflow can run: one-time setup
+## 4. Step-by-step: full setup and first run (steps 1 to 8)
 
-Do these in order, using **PowerShell** on your Windows machine (you already have AWS CLI, Terraform, and Ansible installed).
+Do these **in order**, using **PowerShell** on your Windows machine (AWS CLI, Terraform, and Ansible are already installed).
 
-### A. Log in to AWS
+**Steps 1–7 are enough to run all 9 active jobs of `cicd-3.yml` successfully.** Step 8 is for deploying the app to EKS afterwards.
 
-```powershell
-aws configure
-```
+### Step 1 — AWS login, SSH key pair, and Terraform variables
 
-Enter your AWS Access Key ID, Secret Access Key, region (`eu-north-1`), and output format (`json`).
+1. Configure AWS credentials for region `eu-north-1`:
 
-### B. Create the EC2 servers with Terraform
+   ```powershell
+   aws configure
+   ```
+
+   Enter your **AWS Access Key ID**, **Secret Access Key**, region `eu-north-1`, and output format `json`.
+
+2. Create an EC2 key pair in `eu-north-1` (skip if you already have one):
+
+   ```powershell
+   New-Item -ItemType Directory -Force "$env:USERPROFILE\.ssh" | Out-Null
+   aws ec2 create-key-pair --region eu-north-1 --key-name my-ec2-key --query 'KeyMaterial' --output text | Set-Content -NoNewline "$env:USERPROFILE\.ssh\my-ec2-key.pem"
+   ```
+
+3. Find your public IP and create your Terraform variables file:
+
+   ```powershell
+   (Invoke-WebRequest -Uri https://checkip.amazonaws.com).Content.Trim()
+   cd C:\Users\hp\Projects\Github-Actions-Project\terraform
+   Copy-Item terraform.tfvars.example terraform.tfvars
+   notepad terraform.tfvars
+   ```
+
+   In `terraform.tfvars`, set `key_pair_name` to your key pair name, `allowed_ssh_cidrs` to `<YOUR_IP>/32`, and `ansible_private_key_path` to the `.pem` path. For the learning exercise set `allowed_app_cidrs = ["0.0.0.0/0"]` so the runner can reach SonarQube on port 9000.
+
+### Step 2 — Create the two EC2 instances with Terraform
 
 ```powershell
 cd C:\Users\hp\Projects\Github-Actions-Project\terraform
-Copy-Item terraform.tfvars.example terraform.tfvars
-notepad terraform.tfvars        # set key_pair_name, your IP, and .pem path
 terraform init
 terraform plan
 terraform apply
 ```
 
-This creates **two** `m7i-flex.large` instances in `eu-north-1` (`runner` and `sonarqube`), prints their **SSH login commands** at the end of `apply`, and writes their IP addresses into `ansible/inventory.ini`.
+This creates **two** `m7i-flex.large` Ubuntu instances in `eu-north-1`: `runner` and `sonarqube`. At the end of `apply`, Terraform prints their **SSH login commands**, and also writes their IPs into `ansible/inventory.ini`.
 
-Commands to show the public IPs and SSH login at any time (from the `terraform` folder):
+Commands to print the public IPs and SSH login at any time (from the `terraform` folder):
 
 ```powershell
 terraform output                      # All outputs: public IPs + SSH login commands
@@ -206,11 +226,14 @@ terraform output instance_public_ips  # Public IPs of both instances
 terraform output runner_public_ip     # Public IP of the self-hosted runner
 terraform output sonarqube_public_ip  # Public IP of the SonarQube server
 terraform output ssh_login_commands   # Ready-to-copy SSH commands for both servers
+terraform output sonarqube_url        # http://<sonarqube-public-ip>:9000
 ```
 
 Full instructions: [terraform/README.md](terraform/README.md).
 
-### C. Install the software with Ansible
+### Step 3 — Install the software with Ansible (do NOT skip this)
+
+Terraform creates **empty** servers; Ansible installs everything the workflow needs:
 
 ```powershell
 cd C:\Users\hp\Projects\Github-Actions-Project\ansible
@@ -218,43 +241,48 @@ ansible all -m ping
 ansible-playbook site.yml
 ```
 
-Ansible SSHs into both servers and installs:
 - **On `runner`:** Java 17, Maven, Docker + Compose, AWS CLI v2, kubectl, Trivy, Gitleaks, basic tools (`unzip`, `git`, `curl`, `jq`), and (with a token) the GitHub Actions runner agent.
 - **On `sonarqube`:** Docker + Compose, then SonarQube with PostgreSQL on port 9000.
 
 Full instructions: [ansible/README.md](ansible/README.md).
 
-### D. Register the self-hosted runner in GitHub
+### Step 4 — Register the self-hosted runner in GitHub
 
 1. In GitHub: **Settings → Actions → Runners → New self-hosted runner → Linux**.
-2. Either run the commands GitHub shows on that page inside your `runner` EC2 instance (SSH in using `terraform output ssh_login_commands`), **or** let Ansible register it using the registration token (see [ansible/README.md](ansible/README.md)).
-3. Keep the runner service running. In **Settings → Actions → Runners**, it should show **Idle**.
+2. Either run the commands GitHub shows on that page inside your `runner` EC2 instance (SSH in using `terraform output ssh_login_commands`), **or** let Ansible register it using the registration token (it expires quickly):
 
-### E. SonarQube first login
+   ```powershell
+   cd C:\Users\hp\Projects\Github-Actions-Project\ansible
+   $token = Read-Host "Paste the GitHub runner token" -AsSecureString
+   $plain = [System.Net.NetworkCredential]::new("", $token).Password
+   ansible-playbook site.yml -e "github_repo_url=https://github.com/ejob12/Github-Actions-Project" -e "github_runner_token=$plain" --limit runner
+   ```
 
-1. Open `http://<SONARQUBE_EC2_PUBLIC_IP>:9000`.
+3. Keep the runner service running. In **Settings → Actions → Runners**, it must show **Idle** before any job can start.
+
+### Step 5 — SonarQube first login and token
+
+1. Open `http://<SONARQUBE_PUBLIC_IP>:9000` (get the IP from `terraform output sonarqube_url`).
 2. Log in with `admin` / `admin` and change the password.
 3. Create an analysis token (**Administration → Security → Tokens**) and save it — you will put it in `SONAR_TOKEN`.
 
-### F. Add secrets and variables in GitHub
+### Step 6 — Configure GitHub secrets and variables
 
 Go to **Settings → Secrets and variables → Actions**. Add **Secrets** under *Secrets* and plain values under *Variables*:
 
-| Type | Name | Value |
-|---|---|---|
-| Secret | `SONAR_TOKEN` | Your SonarQube analysis token |
-| Variable | `SONAR_HOST_URL` | `http://<SONARQUBE_EC2_PUBLIC_IP>:9000` (example in old notes: `http://13.51.107.213:9000`) |
-| Secret | `DOCKERHUB_TOKEN` | Docker Hub access token with read/write permission |
-| Variable | `DOCKERHUB_USERNAME` | `ejob12` (or your own Docker Hub username — also change the image name in `cicd-3.yml` and `ds.yml`) |
-| Secret | `AWS_ACCESS_KEY_ID` | Access key for the IAM identity allowed to use the EKS cluster |
-| Secret | `AWS_SECRET_ACCESS_KEY` | Secret key for the same IAM identity |
-| Secret | `EKS_KUBECONFIG` | Raw YAML contents of your EKS kubeconfig (only needed if you enable the deploy job) |
+| Type | Name | Needed for | Value |
+|---|---|---|---|
+| Secret | `SONAR_TOKEN` | Steps 1–7 | Your SonarQube analysis token |
+| Variable | `SONAR_HOST_URL` | Steps 1–7 | `http://<SONARQUBE_PUBLIC_IP>:9000` |
+| Secret | `DOCKERHUB_TOKEN` | Steps 1–7 | Docker Hub access token with read/write permission |
+| Variable | `DOCKERHUB_USERNAME` | Steps 1–7 | `ejob12` (or your Docker Hub username — also change the image name in `cicd-3.yml` and `ds.yml`) |
+| Secret | `AWS_ACCESS_KEY_ID` | Step 8 only | Access key for an IAM identity allowed to use the EKS cluster |
+| Secret | `AWS_SECRET_ACCESS_KEY` | Step 8 only | Secret key for the same IAM identity |
+| Secret | `EKS_KUBECONFIG` | Step 8 only | Raw YAML contents of your EKS kubeconfig |
 
-**Never** put tokens, access keys, or kubeconfig contents into `.yml` files or commit them to Git. Terraform state and `.tfvars` files are ignored by `.gitignore` for this reason.
+`GITHUB_TOKEN` is provided automatically by GitHub (needed by the Gitleaks step). **Never** put tokens, access keys, or kubeconfig contents into `.yml` files or commit them to Git. Terraform state and `.tfvars` files are ignored by `.gitignore`.
 
-> On your self-hosted runner, Ansible has already installed Java, Maven, Docker, AWS CLI, kubectl, Trivy, and Gitleaks. Make sure your SonarQube EC2 security group allows port 9000 from the runner's IP, and that your `SONAR_HOST_URL`, `SONAR_TOKEN`, `DOCKERHUB_USERNAME`, and `DOCKERHUB_TOKEN` are set.
-
-### G. Run the workflow
+### Step 7 — Trigger and watch the workflow
 
 Push any change to `main`:
 
@@ -264,42 +292,49 @@ git commit -m "My first GitHub Actions change"
 git push origin main
 ```
 
-Then open the **Actions** tab in GitHub, click the latest run, and click each job to read its log. That is the best way to learn!
+Open the **Actions** tab in GitHub, click the latest run, and click each of the 9 jobs to read its log. That is the best way to learn!
 
 ---
 
-## 5. Creating the EKS cluster (optional)
+### Step 8 — Deploy the app to Amazon EKS (optional, after steps 1–7 work)
 
-If you want to deploy the app to Kubernetes, create the cluster first:
+The 9 active jobs stop after pushing the Docker image to Docker Hub. To deploy to Kubernetes as a 10th job:
 
-```powershell
-cd C:\Users\hp\Projects\Github-Actions-Project\eks-cluster
-Copy-Item terraform.tfvars.example terraform.tfvars
-notepad terraform.tfvars
-terraform init
-terraform apply
-```
+1. Create the EKS cluster (`m7i-flex.large` worker nodes, `eu-north-1`):
 
-Then connect `kubectl` and deploy the app:
+   ```powershell
+   cd C:\Users\hp\Projects\Github-Actions-Project\eks-cluster
+   Copy-Item terraform.tfvars.example terraform.tfvars
+   notepad terraform.tfvars
+   terraform init
+   terraform apply
+   ```
 
-```powershell
-aws eks update-kubeconfig --region eu-north-1 --name bankapp-eks
-kubectl get nodes
-kubectl apply -f ds.yml
-```
+2. Connect `kubectl` and try deploying the app manually first:
 
-To let GitHub Actions deploy to that cluster:
+   ```powershell
+   aws eks update-kubeconfig --region eu-north-1 --name bankapp-eks
+   kubectl get nodes
+   kubectl apply -f ds.yml
+   kubectl get deployments,services
+   ```
 
-1. Run `aws eks update-kubeconfig --region eu-north-1 --name <EKS_CLUSTER_NAME>` on a trusted machine.
-2. Copy the **complete raw YAML** of `~/.kube/config` (on Windows: `$env:USERPROFILE\.kube\config`) into the `EKS_KUBECONFIG` secret. Keep its indentation and line breaks; do **not** base64-encode it.
-3. Add `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for an IAM identity that has EKS admin access (the `deployer_iam_arn` variable in `eks-cluster/terraform.tfvars` grants this automatically).
-4. Uncomment the `deploy_to_kubernetes` job at the bottom of `.github/workflows/cicd-3.yml`.
+3. Copy the **complete raw YAML** of `$env:USERPROFILE\.kube\config` into the `EKS_KUBECONFIG` secret. Keep its indentation and line breaks; do **not** base64-encode it.
+4. Make sure `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` belong to an IAM identity with EKS admin access (the `deployer_iam_arn` variable in `eks-cluster/terraform.tfvars` grants this automatically).
+5. Uncomment the `deploy_to_kubernetes` job at the bottom of `.github/workflows/cicd-3.yml` and push the file. The workflow will then run `kubectl apply -f ds.yml` after `docker_push`.
 
 The workflow's AWS region is `eu-north-1`, and the image in `ds.yml` is `ejob12/bankapp:latest` — it must match what the `docker_push` job pushes. Full instructions: [eks-cluster/README.md](eks-cluster/README.md).
 
 ---
 
-## 6. Common beginner problems and fixes
+> **Three gotchas to remember:**
+> 1. **Port 9000:** `allowed_app_cidrs` in `terraform.tfvars` must allow the runner to reach SonarQube on port 9000 (use `0.0.0.0/0` while learning, or add the runner's public IP and re-run `terraform apply`). Keep SSH port 22 restricted to your IP.
+> 2. **Docker group:** run Ansible (step 3) **before** starting the runner service (step 4). If you see "permission denied while connecting to the Docker daemon", reboot the runner EC2.
+> 3. **Demo password:** `ds.yml` and `application.properties` contain `Test@123`. If Trivy or Gitleaks flags it, move the password to GitHub secrets for a real deployment.
+
+---
+
+## 5. Common beginner problems and fixes
 
 | You see... | Usually because... | Fix |
 |---|---|---|
@@ -314,7 +349,7 @@ The workflow's AWS region is `eu-north-1`, and the image in `ds.yml` is `ejob12/
 
 ---
 
-## 7. Where everything lives
+## 6. Where everything lives
 
 | Path | What it is |
 |---|---|
